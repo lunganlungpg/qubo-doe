@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qubo-doe: Experimental designs as spin problems</title>
+<meta name="description" content="Block designs, orthogonal arrays and Latin hypercubes as QUBO matrices, with four solvers and an honest comparison.">
+<style>
+:root{--bg:#fff;--panel:#f7f7f5;--ink:#191919;--muted:#5f5f5f;--line:#dcdcd8;--grid:#e7e7e7;--s1:#257de0;--s2:#e0601f;--s3:#009e7f;--grey:#9a9a9a;--cell:#ecebe6}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--panel:#222;--ink:#efefef;--muted:#a8a8a8;--line:#3b3b3b;--grid:#303030;--s1:#4b9cf2;--s2:#e06a2c;--s3:#10a585;--grey:#7d7d7d;--cell:#333}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Georgia,"Times New Roman",serif}
+main{max-width:960px;margin:0 auto;padding:32px 16px 64px}h1{font-size:1.9rem;line-height:1.25;margin:0 0 .4em}h2{font-size:1.35rem;margin:2.2em 0 .3em;padding-top:.6em;border-top:1px solid var(--line)}
+p{max-width:46em;margin:.5em 0 1em}a{color:var(--s1)}nav{font:14px system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:6px 18px;margin:1em 0}
+.demo{font:14px/1.45 system-ui,sans-serif;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:14px}
+.c{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;margin-bottom:10px}
+label{display:flex;flex-direction:column;gap:2px;color:var(--muted);flex:1 1 150px;max-width:230px}
+output{color:var(--ink);font-variant-numeric:tabular-nums}input[type=range]{width:100%;min-height:28px;accent-color:var(--s1)}
+select,button{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:8px 12px;min-height:42px}button{cursor:pointer}button:hover{border-color:var(--s1)}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+svg{display:block;width:100%;height:auto;touch-action:pan-y}svg text{font:12px system-ui,sans-serif;fill:var(--muted)}svg text.i{fill:var(--ink)}svg text.m{text-anchor:middle;dominant-baseline:central}
+.stats{display:flex;flex-wrap:wrap;gap:6px 28px;margin:10px 0}.stats b{display:block;font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums}.stats span{color:var(--muted);font-size:13px}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--muted);margin:4px 0}.key i{display:inline-block;width:18px;height:3px;margin-right:6px;vertical-align:middle}.key i.b{height:12px;width:12px;border-radius:2px}
+.note{color:var(--muted);font-size:13px;margin:.6em 0 0;max-width:none}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px 24px}.two h3{font-size:14px;margin:0 0 6px;font-weight:600}
+.wrap{position:relative}.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px 8px;font-size:12px;color:var(--ink);white-space:nowrap;display:none}
+table{border-collapse:collapse;font:14px system-ui,sans-serif}td,th{border-bottom:1px solid var(--line);padding:5px 14px 5px 0;text-align:right;font-variant-numeric:tabular-nums}th{color:var(--muted);font-weight:500}td:first-child,th:first-child{text-align:left}
+</style>
+</head>
+<body><main>
+<h1>Experimental designs as spin problems</h1>
+<p>A quantum annealer, an Ising machine and a few classical solvers all answer one kind of question: which zeros and ones give the lowest energy yᵀQy? Many experimental designs can be written that way. This page builds the matrix, solves it in front of you, and then asks whether the detour was worth it.</p>
+<nav><a href="#solve">Watch it solve</a><a href="#matrix">The matrix</a><a href="#worth">Is it worth it?</a><a href="https://github.com/lunganlungpg/qubo-doe/blob/main/docs/methods.md">Maths</a><a href="https://github.com/lunganlungpg/qubo-doe">Code</a></nav>
+<section id="solve"><h2>1. Watch a design fall into place</h2>
+<p>Every candidate block or run is a switch. The energy adds up the squared misses of all demands, so a correct design is a state with energy 0. Simulated annealing flips one switch at a time and accepts worse states less and less often.</p>
+<div class="demo"><div class="c"><label style="max-width:300px">Design<select id="des"><option value="b731">7 treatments, blocks of 3</option><option value="b931" selected>9 treatments, blocks of 3</option><option value="b1042">10 treatments, blocks of 4</option><option value="b1331">13 treatments, blocks of 3</option><option value="o12">orthogonal array, 12 runs, 5 factors</option><option value="o16">orthogonal array, 16 runs, 6 factors</option><option value="o9">orthogonal array, 9 runs, 4 factors at 3 levels</option></select></label>
+<label>Start temperature <output id="hot-o"></output><input type="range" id="hot" min="0" max="8" step="0.5" value="4"></label>
+<label>Sweeps <output id="sw-o"></output><input type="range" id="sw" min="20" max="400" step="20" value="160"></label></div>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0"><button id="go">Run</button><button id="ten">20 runs without a picture</button></div>
+<div id="st"></div>
+<div class="two"><div><h3>Energy</h3><div id="en"></div><p class="note" id="enn" aria-live="polite"></p></div><div><h3 id="mt"></h3><div id="map"></div></div></div>
+<p id="list" style="font:14px/1.7 ui-monospace,monospace;max-width:none"></p></div></section>
+
+<section id="matrix"><h2>2. Where the matrix comes from</h2>
+<p>Each demand is a sum that must hit a number. The square of the miss has a term for every pair of switches in the sum, and that term goes into Q. Point at a cell to read it.</p>
+<div class="demo"><canvas id="q" width="640" height="640" style="width:100%;max-width:460px;aspect-ratio:1;image-rendering:pixelated;border:1px solid var(--line);touch-action:pan-y" role="img" aria-label="Heat map of the matrix Q"></canvas><div id="qk"></div><p class="note" id="qn" aria-live="polite"></p></div></section>
+
+<section id="worth"><h2>3. Do you need a QUBO for this?</h2>
+<p>For these designs, no. The demands are linear equations before they are squared, and an ordinary integer programming solver takes them as they are. Median seconds to the first correct design, on two processor cores:</p>
+<div class="demo"><div style="overflow-x:auto"><table id="tb"></table></div><p class="note">“–” means not found within 10 seconds. Your browser, above, uses the simplest of these methods.</p></div>
+<p>The form pays off when the criterion itself is about pairs, as in space-filling designs, or when the hardware accepts nothing else. No quantum hardware and no graphics card was used for these numbers.</p></section>
+</main>
+<script>
+/* small helpers: matrices, random numbers, charts */
+const $=id=>document.getElementById(id),val=id=>+$(id).value,out=(id,t)=>{$(id+'-o').textContent=t};
+const fmt=(x,d=2)=>Number.isFinite(x)?x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}).replace('-','−'):'–';
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const gauss=u=>Math.sqrt(-2*Math.log(1-u()))*Math.cos(2*Math.PI*u());
+const shuffle=(a,u)=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(u()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const range=n=>Array.from({length:n},(_,i)=>i),zeros=(n,m)=>range(n).map(()=>new Array(m).fill(0));
+const T=A=>A[0].map((_,j)=>A.map(r=>r[j]));
+const mul=(A,B)=>{const m=B[0].length;return A.map(r=>{const o=new Array(m).fill(0);r.forEach((a,k)=>{if(a)for(let j=0;j<m;j++)o[j]+=a*B[k][j]});return o})};
+function inv(A){const n=A.length,M=A.map((r,i)=>[...r,...range(n).map(j=>+(i===j))]);for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;if(Math.abs(M[p][c])<1e-12)return null;[M[c],M[p]]=[M[p],M[c]];const d=M[c][c];for(let j=c;j<2*n;j++)M[c][j]/=d;for(let r=0;r<n;r++)if(r!==c&&M[r][c]){const f=M[r][c];for(let j=c;j<2*n;j++)M[r][j]-=f*M[c][j]}}return M.map(r=>r.slice(n))}
+const trace=A=>A.reduce((s,r,i)=>s+r[i],0);
+function ticks(a,b,n=5){const r=(b-a)/n,p=10**Math.floor(Math.log10(r)),s=[1,2,5,10].find(k=>k*p>=r*.999)*p,o=[];for(let t=Math.ceil(a/s-1e-9)*s;t<=b+s*1e-9;t+=s)o.push(+t.toPrecision(12));return o}
+const short=t=>Math.abs(t)>=1e5?t.toLocaleString('en-US',{notation:'compact'}):(''+(+t.toPrecision(6))).replace('-','−');
+/* line and point chart: {x:[a,b], y:[a,b], xl, yl, h, series:[{name,color,pts,dash,dots,area}], marks:[{x|y,label}], fx, fy} */
+function chart(id,o){const el=$(id),W=Math.max(320,Math.min(900,el.clientWidth||640)),H=o.h||270,L=58,R=16,TT=26,B=42,X=v=>L+(v-o.x[0])/(o.x[1]-o.x[0])*(W-L-R),Y=v=>H-B-(v-o.y[0])/(o.y[1]-o.y[0])*(H-B-TT),cl=v=>Math.max(o.y[0],Math.min(o.y[1],v));
+const fx=o.fx||short,fy=o.fy||short;let s='';
+for(const t of(o.yt||ticks(...o.y)))s+=`<line x1="${L}" x2="${W-R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)"/><text x="${L-8}" y="${Y(t)+4}" text-anchor="end">${fy(t)}</text>`;
+for(const t of(o.xt||ticks(...o.x,W<500?4:7)))s+=`<text x="${X(t)}" y="${H-B+18}" text-anchor="middle">${fx(t)}</text>`;
+s+=`<line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" stroke="var(--grey)"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">${o.xl||''}</text><text x="${L-46}" y="14">${o.yl||''}</text>`;
+for(const m of o.marks||[]){if('x' in m&&m.x>=o.x[0]&&m.x<=o.x[1]){const e=X(m.x)>W*.7;s+=`<line x1="${X(m.x)}" x2="${X(m.x)}" y1="${TT}" y2="${H-B}" stroke="var(--grey)" stroke-dasharray="3 3"/><text class="i" x="${X(m.x)+(e?-5:5)}" y="${TT+10}" text-anchor="${e?'end':'start'}">${m.label||''}</text>`}
+if('y' in m&&m.y>=o.y[0]&&m.y<=o.y[1])s+=`<line x1="${L}" x2="${W-R}" y1="${Y(m.y)}" y2="${Y(m.y)}" stroke="var(--grey)" stroke-dasharray="3 3"/><text class="i" x="${W-R}" y="${Y(m.y)-5}" text-anchor="end">${m.label||''}</text>`}
+for(const q of o.series){const p=q.pts.filter(a=>Number.isFinite(a[1]));if(q.dots)for(const a of p)s+=`<circle cx="${X(a[0]).toFixed(1)}" cy="${Y(cl(a[1])).toFixed(1)}" r="${q.r||4}" fill="${q.color}" stroke="var(--panel)" stroke-width="1.5"${a[2]?`><title>${a[2]}</title></circle>`:'/>'}`;
+if(!q.dots||q.line)s+=`<path d="${p.map((a,i)=>(i?'L':'M')+X(a[0]).toFixed(1)+' '+Y(cl(a[1])).toFixed(1)).join('')}" fill="none" stroke="${q.color}" stroke-width="2"${q.dash?' stroke-dasharray="6 4"':''}/>`}
+el.className='wrap';el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.alt||o.yl||''}">${s}<line class="h" y1="${TT}" y2="${H-B}" stroke="var(--grey)" visibility="hidden"/></svg><div class="tip"></div>`;
+const L0=o.series.filter(q=>!q.dots||q.line);if(!L0.length)return;const v=el.firstChild,h=v.querySelector('.h'),tip=el.lastChild;
+v.onpointermove=e=>{const b=v.getBoundingClientRect(),x=o.x[0]+((e.clientX-b.left)*W/b.width-L)/(W-L-R)*(o.x[1]-o.x[0]);if(x<o.x[0]||x>o.x[1]){v.onpointerleave();return}const nr=q=>q.pts.reduce((a,c)=>Math.abs(c[0]-x)<Math.abs(a[0]-x)?c:a),a=nr(L0[0]);h.setAttribute('x1',X(a[0]));h.setAttribute('x2',X(a[0]));h.setAttribute('visibility','visible');tip.innerHTML=(o.xn||'')+' '+fx(a[0])+L0.map(q=>`<br>${q.name}: ${(o.ft||fy)(nr(q)[1])}`).join('');tip.style.display='block';const px=X(a[0])*b.width/W;tip.style.left=Math.max(0,Math.min(b.width-tip.offsetWidth,px+10))+'px';tip.style.top='26px'};
+v.onpointerleave=()=>{h.setAttribute('visibility','hidden');tip.style.display='none'}}
+const key=(id,k)=>{$(id).className='key';$(id).innerHTML=k.map(([c,t,b])=>`<span><i${b?' class="b"':''} style="background:${c}"></i>${t}</span>`).join('')};
+const stats=(id,s)=>{$(id).className='stats';$(id).innerHTML=s.map(([v,t])=>`<div><b>${v}</b><span>${t}</span></div>`).join('')};
+/* field map: cell(r,c) gives null or {t:text, a:strength 0..1, color, b:border, title} */
+function field(id,R,C,cell,click,max=460){const w=44,el=$(id);let s='';for(let r=0;r<R;r++)for(let c=0;c<C;c++){const q=cell(r,c);const at=`x="${c*w+1.5}" y="${r*w+1.5}" width="${w-3}" height="${w-3}" rx="3"`;
+if(!q){s+=`<g data-r="${r}" data-c="${c}"><rect ${at} fill="transparent" stroke="var(--line)" stroke-dasharray="3 3"/></g>`;continue}
+s+=`<g data-r="${r}" data-c="${c}"><rect ${at} fill="var(--cell)"/>${q.a?`<rect ${at} fill="${q.color||'var(--s1)'}" opacity="${Math.min(1,q.a).toFixed(3)}"/>`:''}${q.b?`<rect ${at} fill="none" stroke="${q.b}" stroke-width="3"/>`:''}<text class="m i" x="${c*w+w/2}" y="${r*w+w/2}" style="font-size:${(''+(q.t??'')).length>2?12:15}px${q.ink?';fill:'+q.ink:''}">${q.t??''}</text>${q.title?`<title>${q.title}</title>`:''}</g>`}
+el.innerHTML=`<svg viewBox="0 0 ${C*w} ${R*w}" style="max-width:${Math.min(max,C*w)}px${click?';cursor:pointer':''}" role="img" aria-label="Field layout">${s}</svg>`;if(click)el.firstChild.onclick=e=>{const g=e.target.closest('g');if(g)click(+g.dataset.r,+g.dataset.c)}}
+let bars=(id,rows,o={})=>{const el=$(id),W=Math.max(320,Math.min(900,el.clientWidth||640)),h=30,L=o.left||150,R=64,m=o.max||Math.max(...rows.map(r=>r[1]).filter(Number.isFinite)),H=rows.length*h+6;el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.alt||'Bar chart'}">`+rows.map(([n,v,c],i)=>{const b=Number.isFinite(v)?Math.max(0,Math.min(1,v/m))*(W-L-R):0,rx=o.ref!=null?o.ref/m*(W-L-R):-1,tx=rx>=b-1&&rx<b+44?rx+6:b+6;return`<text class="i" x="${L-8}" y="${i*h+20}" text-anchor="end">${n}</text><rect x="${L}" y="${i*h+7}" width="${b.toFixed(1)}" height="18" rx="3" fill="${c||'var(--s1)'}"><title>${n}: ${(o.f||fmt)(v)}</title></rect><text class="i" x="${L+tx}" y="${i*h+20}">${(o.f||fmt)(v)}</text>`}).join('')+(o.ref!=null?`<line x1="${L+o.ref/m*(W-L-R)}" x2="${L+o.ref/m*(W-L-R)}" y1="2" y2="${H-2}" stroke="var(--ink)" stroke-dasharray="3 3"/>`:'')+'</svg>'};
+const live=(ids,f)=>{ids.forEach(i=>$(i).oninput=f);window.addEventListener('resize',f);f()};
+const sub=(k,n)=>{const o=[];(function f(s,i){if(s.length===k){o.push(s);return}for(let j=i;j<n;j++)f([...s,j],j+1)})([],0);return o};
+const BI=(v,k,l)=>{const p=sub(2,v),b=sub(k,v);return{v,cand:b,kind:'b',rows:p.map(([i,j])=>b.map(x=>+(x.includes(i)&&x.includes(j)))),want:p.map(()=>l),name:r=>`treatments ${p[r][0]+1} and ${p[r][1]+1} meet`,l}};
+const OA=(n,s,k,t)=>{const c=range(s**k).map(i=>range(k).map(j=>Math.floor(i/s**(k-1-j))%s)),R=[],W=[],N=[];for(const S of sub(t,k))for(let z=0;z<s**t;z++){const q=range(t).map(j=>Math.floor(z/s**(t-1-j))%s);R.push(c.map(p=>+S.every((f,i)=>p[f]===q[i])));W.push(n/s**t);N.push(S.map((f,i)=>'ABCDEFG'[f]+q[i]).join(' with '))}return{n,s,k,t,cand:c,kind:'o',rows:R,want:W,name:r=>N[r],l:n/s**2}};
+const DES={b731:()=>BI(7,3,1),b931:()=>BI(9,3,1),b1042:()=>BI(10,4,2),b1331:()=>BI(13,3,1),o12:()=>OA(12,2,5,2),o16:()=>OA(16,2,6,3),o9:()=>OA(9,3,4,2)};
+let P,Q,n,timer=0;
+function build(){P=DES[$('des').value]();n=P.cand.length;Q=range(n).map(()=>new Float64Array(n));P.off=P.want.reduce((a,w)=>a+w*w,0);P.rows.forEach((r,i)=>{const on=[];r.forEach((x,j)=>{if(x)on.push(j)});for(const a of on){for(const b of on)Q[a][b]+=1;Q[a][a]-=2*P.want[i]}});P.M=Q.map((r,i)=>r.map((x,j)=>i===j?0:x))}
+/* one state: y, its energy, and the change of energy for every flip */
+function start(u){const y=new Uint8Array(n),g=new Float64Array(n);const p=P.kind==='b'?P.want.reduce((a,b)=>a+b,0)/P.rows.reduce((a,r)=>a+r.reduce((x,z)=>x+z,0),0):P.n/n;let E=P.off;for(let i=0;i<n;i++)g[i]=Q[i][i];const s={y,g,E,u};for(let i=0;i<n;i++)if(u()<p)flip(s,i);return s}
+function flip(s,i){const d=s.y[i]?-1:1;s.E+=d*s.g[i];s.y[i]^=1;const m=P.M[i],f=2*d;for(let j=0;j<n;j++)s.g[j]+=f*m[j]}
+function sweep(s,T){for(let k=0;k<n;k++){const i=Math.floor(s.u()*n),d=(s.y[i]?-1:1)*s.g[i];if(d<=0||(T>0&&s.u()<Math.exp(-d/T)))flip(s,i);if(s.E<1e-6)return}}
+const temp=(t,S)=>{const h=val('hot');return h?h*(.35/h)**(t/(S-1)):0};
+let seed=1,S=null,tr=[];
+function draw(done){const E=Math.round(S.E),on=[...S.y].map((x,i)=>x?i:-1).filter(i=>i>=0);chart('en',{x:[0,val('sw')],y:[0,Math.max(10,...tr.map(a=>a[1]))*1.05],xl:'sweeps',yl:'energy',h:240,series:[{name:'energy',color:'var(--s1)',pts:tr}],alt:'Energy during the run'});
+const miss=P.rows.map((r,i)=>on.reduce((a,j)=>a+r[j],0)-P.want[i]),bad=miss.filter(m=>Math.abs(m)>1e-9).length;stats('st',[[E,'energy'],[bad,'demands missed'],[on.length,P.kind==='b'?'blocks chosen':'runs chosen'],[n,'switches']]);
+$('enn').textContent=done?(E===0?'Energy 0: every demand is met. This is a correct design.':`Stuck at energy ${E}. ${bad} demands are missed. Run again, or change the temperature or the number of sweeps.`):'';
+if(P.kind==='b'){$('mt').textContent=`How often two treatments meet (goal: ${P.l})`;const C=zeros(P.v,P.v);on.forEach(i=>P.cand[i].forEach(a=>P.cand[i].forEach(b=>C[a][b]++)));field('map',P.v,P.v,(r,c)=>r===c?null:{t:''+C[r][c],a:C[r][c]===P.l?.35:.6,color:C[r][c]===P.l?'var(--s1)':'var(--s2)'},null,380);$('list').textContent=(E===0&&done?'Blocks: ':'')+(E===0&&done?on.map(i=>P.cand[i].map(x=>x+1).join('·')).join('   '):'')}
+else{const f=range(P.k).flatMap(a=>range(P.s).map(z=>[a,z])),pr=on.map(i=>P.cand[i]);$('mt').textContent=`How often two levels meet (goal: ${fmt(P.l,0)})`;field('map',f.length+1,f.length+1,(r,c)=>{if(!r&&!c)return{t:''};if(!r||!c){const[a,z]=f[(r||c)-1];return{t:'ABCDEFG'[a]+z}}const[a,x]=f[r-1],[b,z]=f[c-1];if(a===b)return null;const m=pr.filter(p=>p[a]===x&&p[b]===z).length;return{t:''+m,a:m===P.l?.35:.6,color:m===P.l?'var(--s1)':'var(--s2)'}},null,420);$('list').textContent=E===0&&done?'Runs: '+pr.map(p=>p.join('')).join('  '):''}}
+function run(){clearInterval(timer);S=start(rng(seed++));tr=[[0,S.E]];const N=val('sw');let t=0;const per=Math.max(1,Math.round(N/60)),fast=matchMedia('(prefers-reduced-motion: reduce)').matches;const step=()=>{for(let i=0;i<(fast?N:per)&&t<N&&S.E>1e-6;i++,t++){sweep(S,temp(t,N));tr.push([t+1,Math.max(0,S.E)])}const d=t>=N||S.E<=1e-6;draw(d);if(d)clearInterval(timer)};timer=setInterval(step,40)}
+function many(){clearInterval(timer);const N=val('sw'),t0=performance.now();let ok=0,b=null,bt=null;for(let r=0;r<20;r++){S=start(rng(seed++));tr=[[0,S.E]];for(let t=0;t<N&&S.E>1e-6;t++){sweep(S,temp(t,N));tr.push([t+1,Math.max(0,S.E)])}if(S.E<=1e-6)ok++;if(!b||S.E<b.E){b=S;bt=tr}}S=b;tr=bt;draw(true);$('enn').textContent=`${ok} of 20 runs reached energy 0, in ${fmt((performance.now()-t0)/1000,2)} seconds. The best run is shown.`}
+/* matrix */
+function heat(){const c=$('q'),x=c.getContext('2d'),W=c.width,w=W/n,dark=matchMedia('(prefers-color-scheme: dark)').matches,off=Math.max(...P.M.map(r=>Math.max(...r))),dia=Math.max(...range(n).map(i=>Math.abs(Q[i][i])));x.fillStyle=dark?'#1b1b1b':'#ffffff';x.fillRect(0,0,W,W);for(let i=0;i<n;i++)for(let j=0;j<n;j++){const q=Q[i][j];if(!q)continue;const a=i===j?Math.abs(q)/dia:.15+.85*q/off;x.fillStyle=q<0?`rgba(37,125,224,${a})`:`rgba(217,107,43,${a})`;x.fillRect(j*w,i*w,Math.max(1,w-(n<90?.6:0)),Math.max(1,w-(n<90?.6:0)))}
+key('qk',[['var(--s1)','reward for choosing',1],['var(--s2)','cost of choosing both',1]]);const cp=P.M.reduce((a,r)=>a+r.filter(z=>z).length,0)/n/(n-1);$('qn').textContent=`${n} × ${n}; ${fmt(100*cp,0)} % of all pairs of switches are coupled. Annealers with sparse wiring need several physical bits for each switch of such a dense problem.`;P.note=$('qn').textContent}
+const lab=i=>P.kind==='b'?`block ${P.cand[i].map(x=>x+1).join('·')}`:`run ${P.cand[i].join('')}`;
+$('q').onpointermove=e=>{const b=$('q').getBoundingClientRect(),j=Math.min(n-1,Math.max(0,Math.floor((e.clientX-b.left)/b.width*n))),i=Math.min(n-1,Math.max(0,Math.floor((e.clientY-b.top)/b.height*n))),c=P.rows.map((r,k)=>r[i]&&r[j]?k:-1).filter(k=>k>=0);$('qn').textContent=i===j?`Choosing ${lab(i)} alone changes the energy by ${fmt(Q[i][i],0)}.`:c.length?`${lab(i)} and ${lab(j)} share ${c.length} ${c.length===1?'demand':'demands'} (${c.slice(0,2).map(P.name).join('; ')}${c.length>2?'; …':''}). Choosing both costs ${fmt(2*Q[i][j],0)} extra.`:`${lab(i)} and ${lab(j)} have no demand in common.`};
+$('q').onpointerdown=$('q').onpointermove;$('q').onpointerleave=()=>{$('qn').textContent=P.note};
+const B=`design,variables,coupled_pairs,tempering,tempering_solved,annealing,annealing_solved,bifurcation,bifurcation_solved,integer_program;"BIBD(7,3,1)",35,35.3,0.00121,5,0.0429,5,0.0363,5,0.00523;"BIBD(9,3,1)",84,21.7,0.0053,5,0.139,5,0.0929,5,0.00524;"OA(12,2x2x2x2x2,2)",32,80.6,0.00547,5,0.0332,5,0.0346,5,0.00654;"OA(16,2x2x2x2x2x2,3)",64,65.1,0.0109,5,0.0646,5,0.067,5,0.00758;"OA(9,3x3x3x3,2)",81,40,0.0068,5,0.0884,5,0.0902,5,0.00604;"neighbours(5,5)",60,88.1,0.00232,5,0.0477,5,0.133,5,0.0056;"neighbours(6,3)",360,87.5,0.0386,5,0.406,5,inf,0,0.0117;"resolvable(9,3,4)",336,35.8,0.027,5,0.479,5,inf,0,0.0118;"BIBD(10,4,2)",210,54.5,0.0905,5,0.342,5,inf,0,0.00632;"BIBD(13,3,1)",286,10.5,0.223,5,0.69,5,3.03,5,0.00888;"BIBD(15,3,1)",455,7.93,0.65,5,1.21,5,inf,0,0.0104;"OA(20,2x2x2x2x2x2x2,2)",128,93.7,6.89,5,5.98,5,inf,0,0.0155`.split(';').map(r=>r.split(',')),H=B[0],c=k=>H.indexOf(k),sec=x=>isFinite(+x)&&x!==''&&x!=='inf'?(+x<.01?(+x).toFixed(3):(+x).toFixed(2)):'–';
+$('tb').innerHTML='<tr><th>Design</th><th>Switches</th><th>Simulated bifurcation</th><th>Simulated annealing</th><th>Parallel tempering</th><th>Integer program</th></tr>'+B.slice(1).map(r=>{const o=r.length-H.length,d=r.slice(0,o+1).join(',').replace(/"/g,''),g=k=>r[c(k)+o];return`<tr><td>${d.replace(/x/g,'×').replace(/,(\S)/g,', $1')}</td><td>${g('variables')}</td><td>${sec(g('bifurcation'))}</td><td>${sec(g('annealing'))}</td><td>${sec(g('tempering'))}</td><td><b>${sec(g('integer_program'))}</b></td></tr>`}).join('');
+const lbl=()=>{out('hot',val('hot')?fmt(val('hot'),1):'0 (downhill only)');out('sw',val('sw'))};
+$('des').oninput=()=>{build();heat();run()};$('hot').oninput=$('sw').oninput=()=>{lbl()};$('go').onclick=run;$('ten').onclick=many;window.addEventListener('resize',()=>S&&draw(S.E<1e-6));lbl();build();heat();run();
+</script>
+</body>
+</html>
