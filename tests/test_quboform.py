@@ -132,3 +132,28 @@ def test_impossible_demands_are_refused():
         Q.orthogonal_array(10, (2, 2, 2), 2)
     with pytest.raises(ValueError, match="shared equally"):
         Q.neighbour_design(5, 3)
+
+
+def test_fixed_problems_keep_their_linear_demands():
+    """The exact solver could not be used after `fix`, although it gains most from it."""
+    whole = Q.block_design(7, 3, 1)
+    first = Q.fix(whole, [0, 0])  # naming a block twice changes nothing
+    a = Q.integer_program(first)
+    assert first.solved(a.y) and first.decode(a.y)[0] == (0, 1, 2)
+    y = np.random.default_rng(0).integers(0, 2, first.size)
+    A, b = first.demands
+    assert first.energy(y) == pytest.approx(((A @ y - b) ** 2).sum())
+
+
+def test_impossible_designs_are_recognised():
+    # blocks 012 and 013 share the pair 01, which may meet only once
+    q = Q.fix(Q.block_design(7, 3, 1), [0, 1])
+    a = Q.integer_program(q)
+    assert a.impossible and a.energy > 0
+    assert not Q.integer_program(Q.block_design(7, 3, 1)).impossible
+
+
+def test_a_problem_without_couplings():
+    q = Q.Qubo(np.diag([1.0, -2, 3, -4]))
+    for solve in (Q.annealing, Q.bifurcation):
+        assert solve(q, 50, 8, np.random.default_rng(1)).energy == -6
