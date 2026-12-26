@@ -75,7 +75,7 @@ def squares(A, b, weight=None) -> tuple[np.ndarray, float]:
 
 def fix(q: Qubo, chosen: Sequence[int]) -> Qubo:
     """Set some variables to 1 (for example the first block, to break the symmetry)."""
-    chosen = list(chosen)
+    chosen = sorted(set(chosen))
     rest = np.setdiff1d(np.arange(q.size), chosen)
     Q = q.Q[np.ix_(rest, rest)].copy()
     Q[np.diag_indices_from(Q)] += 2 * q.Q[np.ix_(rest, chosen)].sum(1)
@@ -86,5 +86,9 @@ def fix(q: Qubo, chosen: Sequence[int]) -> Qubo:
         out[chosen] = 1
         return out
 
+    demands = None
+    if q.demands is not None:  # the chosen variables have already met a part of the demands
+        A, b = q.demands
+        demands = (A[:, rest], b - A[:, chosen].sum(1))
     return Qubo(Q, q.offset + q.Q[np.ix_(chosen, chosen)].sum(), q.target,
-                lambda y: q.decode(full(y)), q.check, q.name)  # fmt: skip
+                lambda y: q.decode(full(y)), q.check, q.name, demands)  # fmt: skip

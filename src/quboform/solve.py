@@ -17,6 +17,7 @@ class Answer:
     energies: np.ndarray  # best energy of every copy
     success: float  # share of copies that reached the target (nan if there is no target)
     seconds: float
+    impossible: bool = False  # proven by `integer_program`: no solution meets the demands
 
     def time_to_solution(self, sure: float = 0.99) -> float:
         """Expected seconds until one copy has succeeded with this probability.
@@ -115,7 +116,7 @@ def _metropolis(q, sweeps, copies, rng, hot, cold, exchange, first) -> Answer:
     n, W, d = q.size, 2 * q.Q, np.diag(q.Q).copy()
     W = W - np.diag(np.diag(W))
     steps = np.abs(W[W != 0])
-    if q.target is None:  # a mixture of penalties and a fine-grained criterion
+    if q.target is None and steps.size:  # a mixture of penalties and a fine-grained criterion
         hot, cold = (
             hot or float(np.quantile(steps, 0.99)) / 2,
             cold or float(np.quantile(steps, 0.99)) / 400,
@@ -175,7 +176,11 @@ def exhaustive(q: Qubo) -> Answer:
 
 
 def integer_program(q: Qubo, limit: float = 60.0) -> Answer:
-    """The same demands as linear equations for the exact solver HiGHS (needs scipy)."""
+    """The same demands as linear equations for the exact solver HiGHS (needs scipy).
+
+    If `impossible` is True, the solver has proven that no such design exists among the
+    candidates. An energy above 0 without it only means that the time was too short.
+    """
     from scipy.optimize import Bounds, LinearConstraint, milp
 
     if q.demands is None:
@@ -187,4 +192,5 @@ def integer_program(q: Qubo, limit: float = 60.0) -> Answer:
              bounds=Bounds(0, 1), options={"time_limit": limit})  # fmt: skip
     y = np.zeros(n) if r.x is None else np.round(r.x)
     out = _finish(q, y[None], start)
+    out.impossible = r.status == 2
     return out
